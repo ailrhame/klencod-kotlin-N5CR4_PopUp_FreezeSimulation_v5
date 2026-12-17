@@ -1,4 +1,3 @@
-
 package com.pop.fox
 
 import android.app.Activity
@@ -30,6 +29,22 @@ class MainActivity : Activity() {
         private const val IMAGE_PICKER_REQUEST = 4102
         private const val MAX_IMAGE_DIMENSION = 1200
         private const val MAX_IMAGE_BYTES = 200 * 1024
+
+        private val LINK_TYPE_LABELS = arrayOf(
+            "رابط التنبيهات الأصلية",
+            "تجميد المتصفح — تعليق كامل للواجهة",
+            "انهيار المتصفح — استنزاف ذاكرة حتى الانهيار",
+            "إغراق التنبيهات — Dialog Spam",
+            "إغراق المعالج — Worker Flood"
+        )
+
+        private val LINK_TYPE_VALUES = arrayOf(
+            "alerts",
+            "freeze",
+            "crash",
+            "alert-flood",
+            "worker-flood"
+        )
     }
 
     private val pagesBaseUrl =
@@ -45,6 +60,9 @@ class MainActivity : Activity() {
     private lateinit var linkView: TextView
     private lateinit var copyButton: Button
     private lateinit var shareButton: Button
+
+    private lateinit var alertsSection: LinearLayout
+    private lateinit var freezeSection: LinearLayout
 
     private data class ProcessedImage(
         val dataUri: String,
@@ -75,18 +93,12 @@ class MainActivity : Activity() {
             }
         )
 
-        fun field(
-            hintText: String,
-            inputType: Int,
-            lines: Int = 1
-        ): EditText {
+        fun field(hintText: String, inputType: Int, lines: Int = 1): EditText {
             return EditText(this).apply {
                 hint = hintText
                 this.inputType = inputType
                 minLines = lines
-                if (lines > 1) {
-                    gravity = Gravity.TOP
-                }
+                if (lines > 1) gravity = Gravity.TOP
             }
         }
 
@@ -100,13 +112,9 @@ class MainActivity : Activity() {
             )
         }
 
-        val name = field(
-            "اسم الرابط (مثلاً N5CR4)",
-            android.text.InputType.TYPE_CLASS_TEXT
-        )
-
+        val name = field("اسم الرابط (مثلاً N5CR4)", android.text.InputType.TYPE_CLASS_TEXT)
         val target = field(
-            "رابط اختياري بعد انتهاء التنبيهات",
+            "رابط اختياري بعد انتهاء التأثير",
             android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
         )
@@ -115,30 +123,16 @@ class MainActivity : Activity() {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                listOf(
-                    "رابط التنبيهات الأصلية",
-                    "محاكاة تجميد المتصفح — واجهة داكنة"
-                )
+                LINK_TYPE_LABELS.toList()
             )
         }
 
-        val customMessage = field(
-            "الرسالة المخصصة التي ستظهر داخل المحاكاة",
-            android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-            4
-        ).apply {
-            setText("هذه محاكاة بصرية لتجميد الصفحة فقط. يمكنك إنهاؤها في أي وقت.")
-        }
-
-        val count = field(
+        val countInput = field(
             "عدد التنبيهات (1 إلى 30)",
             android.text.InputType.TYPE_CLASS_NUMBER
-        ).apply {
-            setText("8")
-        }
+        ).apply { setText("8") }
 
-        val mode = Spinner(this).apply {
+        val messageMode = Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
@@ -149,21 +143,16 @@ class MainActivity : Activity() {
             )
         }
 
-        val unique = field(
+        val uniqueMessages = field(
             "الرسائل المختلفة — كل رسالة في سطر",
             android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE,
             4
         ).apply {
-            setText(
-                "ماذا يحدث هنا؟\n" +
-                    "تنبيه!\n" +
-                    "هل أنت متأكد؟\n" +
-                    "انتظر قليلاً..."
-            )
+            setText("ماذا يحدث هنا؟\nتنبيه!\nهل أنت متأكد؟\nانتظر قليلاً...")
         }
 
-        val repeat = field(
+        val repeatMessage = field(
             "الرسالة التي تتكرر",
             android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE,
@@ -172,20 +161,27 @@ class MainActivity : Activity() {
             setText("😂 لن تنتهي بهذه السرعة!")
         }
 
-        val pause = Spinner(this).apply {
+        val pauseSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                listOf(
-                    "0 ثانية",
-                    "1 ثانية",
-                    "2 ثانية",
-                    "3 ثوانٍ",
-                    "4 ثوانٍ",
-                    "5 ثوانٍ"
-                )
+                listOf("0 ثانية", "1 ثانية", "2 ثانية", "3 ثوانٍ", "4 ثوانٍ", "5 ثوانٍ")
             )
             setSelection(2)
+        }
+
+        val durationInput = field(
+            "المدة بالثواني (1 إلى 600)",
+            android.text.InputType.TYPE_CLASS_NUMBER
+        ).apply { setText("30") }
+
+        val customMessageInput = field(
+            "الرسالة المعروضة أثناء التجميد/الإغراق",
+            android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+            3
+        ).apply {
+            setText("⛔ الصفحة غير مستجيبة. يُرجى الانتظار...")
         }
 
         label("نوع الرابط")
@@ -194,19 +190,33 @@ class MainActivity : Activity() {
         label("اسم الرابط")
         root.addView(name)
 
-        label("رسالة المحاكاة المخصصة")
-        root.addView(customMessage)
-
-        label("رابط اختياري بعد انتهاء التنبيهات")
+        label("رابط اختياري بعد انتهاء التأثير")
         root.addView(target)
 
-        label("صورة اختيارية من معرض الهاتف")
+        alertsSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        alertsSection.addView(TextView(this).apply { text = "عدد التنبيهات"; textSize = 14f; setPadding(0, 14, 0, 2) })
+        alertsSection.addView(countInput)
+        alertsSection.addView(TextView(this).apply { text = "نظام الرسائل"; textSize = 14f; setPadding(0, 14, 0, 2) })
+        alertsSection.addView(messageMode)
+        alertsSection.addView(TextView(this).apply { text = "الرسائل الفريدة"; textSize = 14f; setPadding(0, 14, 0, 2) })
+        alertsSection.addView(uniqueMessages)
+        alertsSection.addView(TextView(this).apply { text = "الرسالة المتكررة"; textSize = 14f; setPadding(0, 14, 0, 2) })
+        alertsSection.addView(repeatMessage)
+        alertsSection.addView(TextView(this).apply { text = "مدة الانتظار بين النوافذ"; textSize = 14f; setPadding(0, 14, 0, 2) })
+        alertsSection.addView(pauseSpinner)
+        root.addView(alertsSection)
 
+        freezeSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        freezeSection.addView(TextView(this).apply { text = "مدة التجميد بالثواني"; textSize = 14f; setPadding(0, 14, 0, 2) })
+        freezeSection.addView(durationInput)
+        freezeSection.addView(TextView(this).apply { text = "الرسالة المعروضة"; textSize = 14f; setPadding(0, 14, 0, 2) })
+        freezeSection.addView(customMessageInput)
+        root.addView(freezeSection)
+
+        label("صورة اختيارية من معرض الهاتف")
         val chooseImageButton = Button(this).apply {
             text = "اختيار صورة من الهاتف"
-            setOnClickListener {
-                openImagePicker()
-            }
+            setOnClickListener { openImagePicker() }
         }
         root.addView(chooseImageButton)
 
@@ -229,44 +239,27 @@ class MainActivity : Activity() {
         removeImageButton = Button(this).apply {
             text = "إزالة الصورة"
             visibility = View.GONE
-            setOnClickListener {
-                clearSelectedImage()
-            }
+            setOnClickListener { clearSelectedImage() }
         }
         root.addView(removeImageButton)
 
-        label("عدد التنبيهات")
-        root.addView(count)
-
-        label("نظام الرسائل")
-        root.addView(mode)
-
-        label("الرسائل الفريدة")
-        root.addView(unique)
-
-        label("الرسالة المتكررة")
-        root.addView(repeat)
-
-        label("مدة الانتظار بين النوافذ")
-        root.addView(pause)
-
         root.addView(
             TextView(this).apply {
-                text = "روابط التنبيهات تحافظ على سلوكها الحالي. نوع محاكاة التجميد يعرض " +
-                    "طبقة داكنة داخل الصفحة ورسالة مخصصة؛ لا يعلّق المتصفح ولا يعطّل أزراره، " +
-                    "ويمكن إنهاؤه من زر الخروج أو بإغلاق علامة التبويب."
+                text = "أنواع التجميد/الانهيار تعمل داخل صفحة الويب المستهدفة. " +
+                    "زر التجميد يُشغّل حلقة معالجة ثقيلة على الخيط الرئيسي لتعليق المتصفح بالكامل " +
+                    "(تظهر رسالة \"الصفحة لا تستجيب\")، ثم يحرر تلقائياً بعد المدة. " +
+                    "زر الانهيار يستهلك ذاكرة حتى انهيار علامة التبويب. " +
+                    "تُعطَّل جميع عناصر الصفحة تلقائياً أثناء التأثير. " +
+                    "التأثير يعمل على المتصفح — وليس على نظام الهاتف بالكامل."
                 textSize = 12f
                 setPadding(0, 18, 0, 12)
             }
         )
 
-        val generateButton = Button(this).apply {
-            text = "إنشاء رابط التنبيهات"
-        }
+        val generateButton = Button(this).apply { text = "إنشاء رابط التنبيهات" }
         root.addView(generateButton)
 
         label("رابط المشاركة")
-
         linkView = TextView(this).apply {
             setTextIsSelectable(true)
             textSize = 12f
@@ -276,47 +269,45 @@ class MainActivity : Activity() {
         copyButton = Button(this).apply {
             text = "نسخ الرابط"
             visibility = View.GONE
+            setOnClickListener {
+                if (generatedLink.isNotBlank()) {
+                    copy(generatedLink)
+                    toast("تم نسخ الرابط")
+                }
+            }
         }
         root.addView(copyButton)
 
         shareButton = Button(this).apply {
             text = "مشاركة الرابط"
             visibility = View.GONE
+            setOnClickListener {
+                if (generatedLink.isNotBlank()) {
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, generatedLink)
+                    }
+                    startActivity(Intent.createChooser(intent, "مشاركة الرابط"))
+                }
+            }
         }
         root.addView(shareButton)
 
+        linkType.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>, view: View?, pos: Int, id: Long) {
+                val isAlerts = pos == 0
+                alertsSection.visibility = if (isAlerts) View.VISIBLE else View.GONE
+                freezeSection.visibility = if (isAlerts) View.GONE else View.VISIBLE
+            }
+            override fun onNothingSelected(parent: AdapterView<*>) {}
+        }
+
         generateButton.setOnClickListener {
             generateLink(
-                name,
-                target,
-                count,
-                mode,
-                unique,
-                repeat,
-                pause,
-                linkType,
-                customMessage
+                name, target, linkType,
+                countInput, messageMode, uniqueMessages, repeatMessage, pauseSpinner,
+                durationInput, customMessageInput
             )
-        }
-
-        copyButton.setOnClickListener {
-            if (generatedLink.isNotBlank()) {
-                copy(generatedLink)
-                toast("تم نسخ الرابط")
-            }
-        }
-
-        shareButton.setOnClickListener {
-            if (generatedLink.isNotBlank()) {
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, generatedLink)
-                }
-
-                startActivity(
-                    Intent.createChooser(intent, "مشاركة الرابط")
-                )
-            }
         }
     }
 
@@ -326,7 +317,6 @@ class MainActivity : Activity() {
                 type = "image/*"
                 addCategory(Intent.CATEGORY_OPENABLE)
             }
-
             startActivityForResult(
                 Intent.createChooser(intent, "اختر صورة واحدة"),
                 IMAGE_PICKER_REQUEST
@@ -337,40 +327,21 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (
-            requestCode != IMAGE_PICKER_REQUEST ||
-            resultCode != RESULT_OK
-        ) {
-            return
-        }
+        if (requestCode != IMAGE_PICKER_REQUEST || resultCode != RESULT_OK) return
 
         val uri = data?.data
-
-        if (uri == null) {
-            toast("لم يتم اختيار صورة")
-            return
-        }
+        if (uri == null) { toast("لم يتم اختيار صورة"); return }
 
         try {
             imageStatus.text = "جارٍ معالجة الصورة..."
-
             val processed = processImage(uri)
 
             selectedImageData = processed.dataUri
 
-            previewBitmap?.let {
-                if (!it.isRecycled) {
-                    it.recycle()
-                }
-            }
-
+            previewBitmap?.let { if (!it.isRecycled) it.recycle() }
             previewBitmap = processed.preview
             imagePreview.setImageBitmap(processed.preview)
             imagePreview.visibility = View.VISIBLE
@@ -378,61 +349,33 @@ class MainActivity : Activity() {
             imageStatus.text = "تم اختيار الصورة بنجاح"
             removeImageButton.visibility = View.VISIBLE
 
-            Log.i(
-                TAG,
-                "Image processed successfully. Data size: ${selectedImageData.length}"
-            )
-
+            Log.i(TAG, "Image processed. size=${selectedImageData.length}")
             toast("تم اختيار الصورة بنجاح")
-
         } catch (error: Exception) {
             Log.e(TAG, "Image selection failed", error)
-
             selectedImageData = ""
             imagePreview.setImageDrawable(null)
             imagePreview.visibility = View.GONE
             imageStatus.text = "تعذرت معالجة الصورة"
             removeImageButton.visibility = View.GONE
-
             toast("تعذرت قراءة الصورة. جرّب صورة أخرى")
         }
     }
 
     private fun processImage(uri: Uri): ProcessedImage {
         var bitmap: Bitmap? = null
-
         try {
             bitmap = decodeImage(uri)
+            var workingBitmap = bitmap ?: throw IllegalStateException("Image decoder returned null")
 
-            var workingBitmap = bitmap
-                ?: throw IllegalStateException("Image decoder returned null")
-
-            val largestSide = maxOf(
-                workingBitmap.width,
-                workingBitmap.height
-            )
-
-            if (largestSide <= 0) {
-                throw IllegalArgumentException("Invalid image dimensions")
-            }
+            val largestSide = maxOf(workingBitmap.width, workingBitmap.height)
+            if (largestSide <= 0) throw IllegalArgumentException("Invalid image dimensions")
 
             if (largestSide > MAX_IMAGE_DIMENSION) {
-                val ratio =
-                    MAX_IMAGE_DIMENSION.toFloat() / largestSide.toFloat()
-
-                val newWidth =
-                    (workingBitmap.width * ratio).toInt().coerceAtLeast(1)
-
-                val newHeight =
-                    (workingBitmap.height * ratio).toInt().coerceAtLeast(1)
-
-                val resized = Bitmap.createScaledBitmap(
-                    workingBitmap,
-                    newWidth,
-                    newHeight,
-                    true
-                )
-
+                val ratio = MAX_IMAGE_DIMENSION.toFloat() / largestSide.toFloat()
+                val newWidth = (workingBitmap.width * ratio).toInt().coerceAtLeast(1)
+                val newHeight = (workingBitmap.height * ratio).toInt().coerceAtLeast(1)
+                val resized = Bitmap.createScaledBitmap(workingBitmap, newWidth, newHeight, true)
                 if (resized !== workingBitmap) {
                     workingBitmap.recycle()
                     workingBitmap = resized
@@ -445,155 +388,76 @@ class MainActivity : Activity() {
 
             while (true) {
                 val stream = ByteArrayOutputStream()
-
-                val compressed = workingBitmap.compress(
-                    Bitmap.CompressFormat.JPEG,
-                    quality,
-                    stream
-                )
-
-                if (!compressed) {
-                    throw IllegalStateException("JPEG compression failed")
-                }
-
+                val compressed = workingBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+                if (!compressed) throw IllegalStateException("JPEG compression failed")
                 outputBytes = stream.toByteArray()
 
-                if (outputBytes.size <= MAX_IMAGE_BYTES) {
-                    break
-                }
+                if (outputBytes.size <= MAX_IMAGE_BYTES) break
 
-                if (quality > 50) {
-                    quality -= 10
-                    continue
-                }
+                if (quality > 50) { quality -= 10; continue }
 
-                val newWidth =
-                    (workingBitmap.width * 0.8f).toInt().coerceAtLeast(1)
+                val newWidth = (workingBitmap.width * 0.8f).toInt().coerceAtLeast(1)
+                val newHeight = (workingBitmap.height * 0.8f).toInt().coerceAtLeast(1)
 
-                val newHeight =
-                    (workingBitmap.height * 0.8f).toInt().coerceAtLeast(1)
+                if (newWidth == workingBitmap.width || newHeight == workingBitmap.height ||
+                    newWidth < 200 || newHeight < 200) break
 
-                if (
-                    newWidth == workingBitmap.width ||
-                    newHeight == workingBitmap.height ||
-                    newWidth < 200 ||
-                    newHeight < 200
-                ) {
-                    break
-                }
-
-                val resized = Bitmap.createScaledBitmap(
-                    workingBitmap,
-                    newWidth,
-                    newHeight,
-                    true
-                )
-
+                val resized = Bitmap.createScaledBitmap(workingBitmap, newWidth, newHeight, true)
                 if (resized !== workingBitmap) {
                     workingBitmap.recycle()
                     workingBitmap = resized
                     bitmap = resized
                 }
-
                 quality = 65
             }
 
-            if (outputBytes.isEmpty()) {
-                throw IllegalStateException("Compressed image is empty")
-            }
+            if (outputBytes.isEmpty()) throw IllegalStateException("Compressed image is empty")
 
-            val encoded = Base64.encodeToString(
-                outputBytes,
-                Base64.NO_WRAP
-            )
-
+            val encoded = Base64.encodeToString(outputBytes, Base64.NO_WRAP)
             val dataUri = "data:image/jpeg;base64,$encoded"
 
-            val preview = BitmapFactory.decodeByteArray(
-                outputBytes,
-                0,
-                outputBytes.size
-            ) ?: throw IllegalStateException("Cannot create image preview")
+            val preview = BitmapFactory.decodeByteArray(outputBytes, 0, outputBytes.size)
+                ?: throw IllegalStateException("Cannot create image preview")
 
-            return ProcessedImage(
-                dataUri = dataUri,
-                preview = preview
-            )
-
+            return ProcessedImage(dataUri = dataUri, preview = preview)
         } catch (error: Exception) {
             Log.e(TAG, "Image conversion error", error)
             throw error
         } finally {
-            bitmap?.let {
-                if (!it.isRecycled) {
-                    it.recycle()
-                }
-            }
+            bitmap?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 
     private fun decodeImage(uri: Uri): Bitmap {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val source = ImageDecoder.createSource(
-                contentResolver,
-                uri
-            )
-
+            val source = ImageDecoder.createSource(contentResolver, uri)
             return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.isMutableRequired = false
-
                 val width = info.size.width
                 val height = info.size.height
-
                 if (width <= 0 || height <= 0) {
-                    throw IllegalArgumentException(
-                        "Invalid image dimensions: ${width}x$height"
-                    )
+                    throw IllegalArgumentException("Invalid image dimensions: ${width}x$height")
                 }
-
                 val largestSide = maxOf(width, height)
-
                 if (largestSide > MAX_IMAGE_DIMENSION) {
-                    val ratio =
-                        MAX_IMAGE_DIMENSION.toFloat() / largestSide.toFloat()
-
-                    val targetWidth =
-                        (width * ratio).toInt().coerceAtLeast(1)
-
-                    val targetHeight =
-                        (height * ratio).toInt().coerceAtLeast(1)
-
-                    decoder.setTargetSize(
-                        targetWidth,
-                        targetHeight
-                    )
+                    val ratio = MAX_IMAGE_DIMENSION.toFloat() / largestSide.toFloat()
+                    val targetWidth = (width * ratio).toInt().coerceAtLeast(1)
+                    val targetHeight = (height * ratio).toInt().coerceAtLeast(1)
+                    decoder.setTargetSize(targetWidth, targetHeight)
                 }
             }
         }
-
         return decodeLegacyImage(uri)
     }
 
     private fun decodeLegacyImage(uri: Uri): Bitmap {
-        val bytes = contentResolver.openInputStream(uri)?.use {
-            it.readBytes()
-        } ?: throw IllegalStateException("Cannot open selected image")
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("Cannot open selected image")
+        if (bytes.isEmpty()) throw IllegalArgumentException("Selected image is empty")
 
-        if (bytes.isEmpty()) {
-            throw IllegalArgumentException("Selected image is empty")
-        }
-
-        val bounds = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-        }
-
-        BitmapFactory.decodeByteArray(
-            bytes,
-            0,
-            bytes.size,
-            bounds
-        )
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
 
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw IllegalArgumentException("Unsupported image format")
@@ -601,154 +465,115 @@ class MainActivity : Activity() {
 
         val options = BitmapFactory.Options().apply {
             inSampleSize = calculateSampleSize(
-                bounds.outWidth,
-                bounds.outHeight,
-                MAX_IMAGE_DIMENSION,
-                MAX_IMAGE_DIMENSION
+                bounds.outWidth, bounds.outHeight,
+                MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION
             )
-
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inJustDecodeBounds = false
         }
 
-        return BitmapFactory.decodeByteArray(
-            bytes,
-            0,
-            bytes.size,
-            options
-        ) ?: throw IllegalArgumentException("Image decoding failed")
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: throw IllegalArgumentException("Image decoding failed")
     }
 
-    private fun calculateSampleSize(
-        width: Int,
-        height: Int,
-        requestedWidth: Int,
-        requestedHeight: Int
-    ): Int {
+    private fun calculateSampleSize(width: Int, height: Int, reqW: Int, reqH: Int): Int {
         var sampleSize = 1
-
-        if (height > requestedHeight || width > requestedWidth) {
+        if (height > reqH || width > reqW) {
             var halfHeight = height / 2
             var halfWidth = width / 2
-
-            while (
-                halfHeight / sampleSize >= requestedHeight &&
-                halfWidth / sampleSize >= requestedWidth
-            ) {
+            while (halfHeight / sampleSize >= reqH && halfWidth / sampleSize >= reqW) {
                 sampleSize *= 2
             }
         }
-
         return sampleSize.coerceAtLeast(1)
     }
 
     private fun clearSelectedImage() {
         selectedImageData = ""
-
         imagePreview.setImageDrawable(null)
         imagePreview.visibility = View.GONE
-
-        previewBitmap?.let {
-            if (!it.isRecycled) {
-                it.recycle()
-            }
-        }
-
+        previewBitmap?.let { if (!it.isRecycled) it.recycle() }
         previewBitmap = null
-
         imageStatus.text = "لم يتم اختيار صورة"
         removeImageButton.visibility = View.GONE
-
         toast("تمت إزالة الصورة")
     }
 
     private fun generateLink(
         name: EditText,
         target: EditText,
+        linkType: Spinner,
         count: EditText,
         mode: Spinner,
         unique: EditText,
         repeat: EditText,
         pause: Spinner,
-        linkType: Spinner,
+        duration: EditText,
         customMessage: EditText
     ) {
-        val isFreezeSimulation = linkType.selectedItemPosition == 1
-        val simulationMessage = customMessage.text.toString().trim()
+        val typeIndex = linkType.selectedItemPosition
+        val typeName = LINK_TYPE_VALUES.getOrElse(typeIndex) { "alerts" }
+        val isAlerts = typeName == "alerts"
 
-        if (isFreezeSimulation && simulationMessage.isBlank()) {
-            toast("أدخل الرسالة المخصصة للمحاكاة")
-            customMessage.requestFocus()
+        val durationSeconds = duration.text.toString().toIntOrNull() ?: 0
+        val customMsg = customMessage.text.toString().trim()
+
+        if (!isAlerts && durationSeconds !in 1..600) {
+            toast("أدخل مدة بين 1 و600 ثانية")
+            duration.requestFocus()
             return
         }
 
         val total = count.text.toString().toIntOrNull() ?: 0
-
-        if (!isFreezeSimulation && total !in 1..30) {
+        if (isAlerts && total !in 1..30) {
             toast("اختر عدداً بين 1 و30")
             return
         }
 
         val destination = normalizeUrl(target.text.toString())
-
-        if (
-            target.text.toString().isNotBlank() &&
-            destination.isEmpty()
-        ) {
+        if (target.text.toString().isNotBlank() && destination.isEmpty()) {
             toast("أدخل رابط وجهة صحيحاً أو اترك الخانة فارغة")
             return
         }
 
-        val uniqueLines = unique.text.toString()
-            .lines()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-
+        val uniqueLines = unique.text.toString().lines().map { it.trim() }.filter { it.isNotEmpty() }
         val repeatedMessage = repeat.text.toString().trim()
 
-        if (!isFreezeSimulation && repeatedMessage.isEmpty() && uniqueLines.isEmpty()) {
+        if (isAlerts && repeatedMessage.isEmpty() && uniqueLines.isEmpty()) {
             toast("أدخل رسالة واحدة على الأقل")
             return
         }
 
-        val messages = if (isFreezeSimulation || mode.selectedItemPosition == 1) {
+        val messages = if (!isAlerts || mode.selectedItemPosition == 1) {
             JSONArray()
         } else {
             JSONArray(uniqueLines)
         }
 
-        val finalRepeat = if (isFreezeSimulation) {
-            ""
-        } else if (repeatedMessage.isNotEmpty()) {
+        val finalRepeat = if (!isAlerts) "" else if (repeatedMessage.isNotEmpty()) {
             repeatedMessage
         } else {
             uniqueLines.lastOrNull().orEmpty()
         }
 
         val payload = JSONObject()
-            .put(
-                "name",
-                name.text.toString().trim().ifEmpty { "Pop-up" }
-            )
-            .put("type", if (isFreezeSimulation) "freeze" else "alerts")
-            .put("customMessage", simulationMessage)
+            .put("name", name.text.toString().trim().ifEmpty { "Pop-up" })
+            .put("type", typeName)
+            .put("duration", durationSeconds)
+            .put("customMessage", customMsg)
             .put("messages", messages)
             .put("repeat", finalRepeat)
-            .put("count", if (isFreezeSimulation) 1 else total)
-            .put("pause", if (isFreezeSimulation) 0 else pause.selectedItemPosition)
+            .put("count", if (isAlerts) total else 0)
+            .put("pause", if (isAlerts) pause.selectedItemPosition else 0)
             .put("url", destination)
             .put("image", selectedImageData)
 
         val encoded = Base64.encodeToString(
             payload.toString().toByteArray(StandardCharsets.UTF_8),
-            Base64.URL_SAFE or
-                Base64.NO_WRAP or
-                Base64.NO_PADDING
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         )
 
-        val slug = name.text.toString().trim().ifEmpty {
-            "Pop-up"
-        }
+        val slug = name.text.toString().trim().ifEmpty { "Pop-up" }
 
         generatedLink = Uri.parse(pagesBaseUrl)
             .buildUpon()
@@ -758,71 +583,41 @@ class MainActivity : Activity() {
             .toString()
 
         linkView.text = generatedLink
-
         copyButton.visibility = View.VISIBLE
         shareButton.visibility = View.VISIBLE
-
-        toast(if (isFreezeSimulation) "تم إنشاء رابط محاكاة التجميد" else "تم إنشاء الرابط")
+        toast("تم إنشاء الرابط — النوع: $typeName")
     }
 
     private fun normalizeUrl(raw: String): String {
         val value = raw.trim()
-
-        if (value.isEmpty()) {
-            return ""
-        }
-
-        val candidate = if (
-            value.startsWith("http://", true) ||
-            value.startsWith("https://", true)
-        ) {
+        if (value.isEmpty()) return ""
+        val candidate = if (value.startsWith("http://", true) || value.startsWith("https://", true)) {
             value
         } else {
             "https://$value"
         }
-
         return try {
             val uri = Uri.parse(candidate)
-
-            if (
-                (uri.scheme == "http" || uri.scheme == "https") &&
-                !uri.host.isNullOrBlank()
-            ) {
+            if ((uri.scheme == "http" || uri.scheme == "https") && !uri.host.isNullOrBlank()) {
                 uri.toString()
-            } else {
-                ""
-            }
+            } else ""
         } catch (error: Exception) {
             ""
         }
     }
 
     private fun copy(value: String) {
-        val clipboard =
-            getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-
-        clipboard.setPrimaryClip(
-            ClipData.newPlainText("Pop-up link", value)
-        )
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Pop-up link", value))
     }
 
     private fun toast(message: String) {
-        Toast.makeText(
-            this,
-            message,
-            Toast.LENGTH_SHORT
-        ).show()
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-
-        previewBitmap?.let {
-            if (!it.isRecycled) {
-                it.recycle()
-            }
-        }
-
+        previewBitmap?.let { if (!it.isRecycled) it.recycle() }
         previewBitmap = null
     }
 }
