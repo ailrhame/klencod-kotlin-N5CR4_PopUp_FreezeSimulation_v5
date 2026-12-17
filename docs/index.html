@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050509">
+<title>N5CR4 — Pop-up</title>
+<style>
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: #000;
+    color: #f4f1ff;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  #freeze-simulation {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
+    display: grid;
+    place-items: center;
+    overflow: auto;
+    padding: max(24px, env(safe-area-inset-top)) 22px max(24px, env(safe-area-inset-bottom));
+    background:
+      radial-gradient(ellipse at 50% 15%, rgba(105, 55, 180, .18), transparent 52%),
+      #050509;
+  }
+  .freeze-card {
+    width: min(100%, 520px);
+    padding: 30px 24px;
+    border: 1px solid rgba(185, 145, 255, .22);
+    border-radius: 22px;
+    background: rgba(15, 13, 23, .96);
+    box-shadow: 0 22px 70px rgba(0, 0, 0, .55);
+    text-align: center;
+  }
+  .freeze-mark {
+    display: inline-grid;
+    width: 62px;
+    height: 62px;
+    place-items: center;
+    margin-bottom: 18px;
+    border: 1px solid rgba(190, 150, 255, .35);
+    border-radius: 19px;
+    color: #d6baff;
+    background: rgba(135, 82, 220, .13);
+    font-size: 28px;
+  }
+  .freeze-kicker {
+    margin: 0 0 9px;
+    color: #bda1e8;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .2em;
+  }
+  .freeze-card h1 {
+    margin: 0;
+    color: #fff;
+    font-size: clamp(23px, 6vw, 31px);
+    line-height: 1.35;
+  }
+  .freeze-description {
+    margin: 13px 0 22px;
+    color: #aaa5b7;
+    font-size: 14px;
+    line-height: 1.9;
+  }
+  .freeze-message {
+    display: none;
+    margin: 0 0 20px;
+    padding: 17px;
+    border: 1px solid rgba(185, 145, 255, .22);
+    border-radius: 14px;
+    background: rgba(117, 76, 171, .12);
+    color: #f3eaff;
+    font-size: 15px;
+    line-height: 1.9;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .freeze-message.visible { display: block; }
+  .freeze-primary, .freeze-exit {
+    width: 100%;
+    min-height: 48px;
+    border-radius: 13px;
+    font: inherit;
+    font-weight: 750;
+    cursor: pointer;
+  }
+  .freeze-primary {
+    border: 1px solid #b38be8;
+    background: #a77bdc;
+    color: #100b18;
+  }
+  .freeze-primary:focus-visible, .freeze-exit:focus-visible {
+    outline: 3px solid #e2caff;
+    outline-offset: 3px;
+  }
+  .freeze-exit {
+    min-height: 42px;
+    margin-top: 10px;
+    border: 1px solid rgba(255,255,255,.14);
+    background: transparent;
+    color: #c7c1d0;
+    font-size: 13px;
+  }
+  .freeze-footnote {
+    margin: 16px 0 0;
+    color: #777181;
+    font-size: 11px;
+    line-height: 1.7;
+  }
+  .freeze-ended { animation: freezeFade .18s ease-out both; }
+  @keyframes freezeFade { to { opacity: 0; visibility: hidden; } }
+  @media (prefers-reduced-motion: reduce) {
+    .freeze-ended { animation: none; }
+  }
+</style>
+</head>
+<body>
+<main id="freeze-simulation" hidden aria-labelledby="freeze-title">
+  <section class="freeze-card" role="dialog" aria-modal="true" aria-describedby="freeze-description">
+    <div class="freeze-mark" aria-hidden="true">N</div>
+    <p class="freeze-kicker">N5CR4 / BROWSER MODE</p>
+    <h1 id="freeze-title">تم تفعيل محاكاة تجميد الصفحة</h1>
+    <p class="freeze-description" id="freeze-description">
+      هذه واجهة محاكاة داخل صفحة الويب فقط. المتصفح وأزراره ونظام الهاتف يظلون قابلين للاستخدام.
+    </p>
+    <div class="freeze-message" id="freeze-message" role="status" aria-live="polite"></div>
+    <button class="freeze-primary" id="show-custom-message" type="button">إظهار رسالة مخصصة</button>
+    <button class="freeze-exit" id="end-freeze-simulation" type="button">إنهاء المحاكاة</button>
+    <p class="freeze-footnote">يمكنك إنهاء المحاكاة في أي وقت. لا يتم تعطيل المتصفح أو الجهاز.</p>
+  </section>
+</main>
+<script>
+(() => {
+  'use strict';
+
+  const params = new URLSearchParams(location.search);
+
+  function fromB64Url(encoded) {
+    const base64 = String(encoded || '').replace(/-/g, '+').replace(/_/g, '/');
+    return base64 + '='.repeat((4 - base64.length % 4) % 4);
+  }
+
+  function decodePayload(encoded) {
+    const binary = atob(fromB64Url(encoded));
+    const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  }
+
+  function readConfiguration() {
+    if (params.has('payload')) {
+      try {
+        const value = decodePayload(params.get('payload'));
+        if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+      } catch (error) {
+        console.error('Invalid N5CR4 payload', error);
+      }
+    }
+    const fallbackMessages = (params.get('messages') || params.get('message') || 'مرحباً بك!')
+      .split('|').map(m => m.trim()).filter(Boolean);
+    return {
+      type: 'alerts',
+      messages: fallbackMessages,
+      repeat: params.get('repeat') || fallbackMessages[fallbackMessages.length - 1] || 'تنبيه!',
+      count: Number(params.get('count') || fallbackMessages.length || 1),
+      pause: Number(params.get('pause') || 0),
+      url: params.get('url') || ''
+    };
+  }
+
+  const config = readConfiguration();
+
+  function normalizeDestination(rawValue) {
+    const raw = String(rawValue || '').trim();
+    if (!raw) return '';
+    try {
+      const candidate = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+      const parsed = new URL(candidate);
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) return '';
+      return parsed.href;
+    } catch { return ''; }
+  }
+
+  function startFreezeSimulation() {
+    const overlay = document.getElementById('freeze-simulation');
+    const message = document.getElementById('freeze-message');
+    const showButton = document.getElementById('show-custom-message');
+    const exitButton = document.getElementById('end-freeze-simulation');
+    const customMessage = String(config.customMessage || '').trim();
+
+    message.textContent = customMessage || 'لم يتم إعداد رسالة مخصصة لهذا الرابط.';
+    overlay.hidden = false;
+
+    showButton.addEventListener('click', () => {
+      message.classList.add('visible');
+      showButton.textContent = 'تم إظهار الرسالة';
+      showButton.disabled = true;
+      showButton.setAttribute('aria-expanded', 'true');
+      exitButton.focus();
+    });
+
+    const endSimulation = () => {
+      overlay.classList.add('freeze-ended');
+      window.setTimeout(() => {
+        overlay.hidden = true;
+        overlay.classList.remove('freeze-ended');
+      }, 190);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+
+    const onKeyDown = event => {
+      if (event.key === 'Escape') endSimulation();
+    };
+
+    exitButton.addEventListener('click', endSimulation);
+    document.addEventListener('keydown', onKeyDown);
+    showButton.focus();
+  }
+
+  if (config.type === 'freeze') {
+    startFreezeSimulation();
+    return;
+  }
+
+  const messages = Array.isArray(config.messages)
+    ? config.messages.map(String).filter(v => v.trim())
+    : [];
+  const repeatMessage = String(config.repeat || messages[messages.length - 1] || 'تنبيه!');
+  const requestedCount = Number(config.count);
+  const total = Number.isFinite(requestedCount)
+    ? Math.max(1, Math.min(30, Math.floor(requestedCount)))
+    : Math.max(1, Math.min(30, messages.length || 1));
+  const requestedPause = Number(config.pause);
+  const pauseMs = Number.isFinite(requestedPause)
+    ? Math.max(0, Math.min(5, Math.floor(requestedPause))) * 1000
+    : 0;
+
+  const destinationUrl = normalizeDestination(config.url);
+  const messageAt = index => messages[index] || repeatMessage || 'تنبيه!';
+
+  let currentIndex = 0;
+  let running = false;
+  let stopped = false;
+  let nextTimer = null;
+
+  function finishSequence() {
+    running = false;
+    if (destinationUrl) location.assign(destinationUrl);
+  }
+
+  function showNextAlert() {
+    if (!running || stopped) return;
+    if (currentIndex >= total) { finishSequence(); return; }
+
+    const message = messageAt(currentIndex);
+
+    window.setTimeout(() => {
+      if (!running || stopped) return;
+      try {
+        window.alert(message);
+      } catch (error) {
+        running = false;
+        console.error('Unable to display browser alert', error);
+        return;
+      }
+      currentIndex += 1;
+      if (stopped) return;
+      if (currentIndex >= total) { finishSequence(); return; }
+      nextTimer = window.setTimeout(showNextAlert, pauseMs);
+    }, 80);
+  }
+
+  function startSequence() {
+    if (running) return;
+    window.clearTimeout(nextTimer);
+    currentIndex = 0;
+    stopped = false;
+    running = true;
+    showNextAlert();
+  }
+
+  window.addEventListener('load', () => window.setTimeout(startSequence, 300), { once: true });
+  document.addEventListener('click', () => {
+    if (!running) startSequence();
+  });
+  window.addEventListener('pagehide', () => {
+    stopped = true;
+    running = false;
+    window.clearTimeout(nextTimer);
+  });
+})();
+</script>
+</body>
+</html>
